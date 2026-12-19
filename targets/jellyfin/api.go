@@ -28,7 +28,9 @@ func newAPIClient(baseURL string, token string, log zerolog.Logger) apiClient {
 }
 
 func (c apiClient) do(req *http.Request) (*http.Response, error) {
-	req.Header.Set("X-Emby-Token", c.token)
+	// Jellyfin 10.12+ only accepts the MediaBrowser Authorization scheme; the
+	// legacy X-Emby-Token header and api_key query parameter are rejected (401).
+	req.Header.Set("Authorization", fmt.Sprintf(`MediaBrowser Token="%s"`, c.token))
 	req.Header.Set("Accept", "application/json") // Force JSON Response.
 
 	res, err := c.client.Do(req)
