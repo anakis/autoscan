@@ -1,0 +1,64 @@
+name: Docker
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Tests
+        run: go test ./... -race
+
+      - name: Build binaries
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.Version=${VERSION} -X main.GitCommit=${GITHUB_SHA::7} -X main.Timestamp=$(date +%s)" \
+              -o "dist/autoscan_linux_${arch}/autoscan" ./cmd/autoscan
+          done
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tag
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="dev"; fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/autoscan:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/autoscan:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
